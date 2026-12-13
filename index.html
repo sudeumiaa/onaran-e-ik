@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BELOW THE SURFACE — Fallow Lines · Posthuman Relational Design Midterm · Sude Uzun</title>
+<title>VR 3.0 · BELOW THE SURFACE — Fallow Lines · Posthuman Relational Design Midterm · Sude Uzun</title>
 <style>
 :root{--bg:#07120e;--bg2:#0c1a15;--card:#10211b;--card2:#162b23;--line:#2c4639;--line2:#3d5a4b;--acid:#d5f77b;--mint:#a9e3c2;--sand:#e0c592;--coral:#f0936f;--aqua:#7fd6d0;--violet:#c9a2ff;--text:#e9efe6;--muted:#9fb3a5;--dim:#6f8679;
 --mono:'Cascadia Mono','Consolas','SFMono-Regular','Menlo',monospace;--sans:'Segoe UI','Helvetica Neue','Arial',sans-serif;--disp:'Bahnschrift','Arial Narrow','Segoe UI',sans-serif}
@@ -188,7 +188,7 @@ tr:hover td{background:#ffffff05}
     <div class="tb-tools"><button id="btnPrev" title="Previous chapter (←)">←</button><button id="btnNext" title="Next chapter (→)">→</button><button id="btnFull" title="Fullscreen">⛶</button><button id="btnXR" class="btn acid" disabled>Checking VR…</button></div>
   </div>
   <div id="progress"><i></i></div>
-</header>
+</header><div id="xrDiag" role="status" hidden style="position:fixed;bottom:12px;left:12px;right:12px;z-index:1000;padding:12px;background:#492f28;color:#fff;border:1px solid #f0936f;border-radius:8px"></div>
 <main id="main">
 
 <!-- ================= 00 COVER ================= -->
@@ -1247,19 +1247,19 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
         <div class="twin-compass"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-opacity=".5"/><path class="needle" d="M20 5 L24 20 L20 17 L16 20Z" fill="#d5f77b"/><text class="ntext" x="20" y="38" text-anchor="middle" font-size="7" fill="currentColor">N</text></svg></div>
         <div class="twin-scale"><i></i><span></span></div><div class="twin-fail" hidden>WebGL is not available in this browser. Enable hardware acceleration in Chrome settings → System, then reload.</div>`;
       const cv = host.querySelector('canvas'), lab = host.querySelector('.twin-labels'), hud = host.querySelector('.twin-hud'), leg = host.querySelector('.twin-legend'), pick = host.querySelector('.twin-pick');
-      const gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: true, xrCompatible: true }) || cv.getContext('experimental-webgl');
+      const gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: false, xrCompatible: true, depth: true, alpha: false }) || cv.getContext('experimental-webgl');
       V.ok = !!gl;
       if (!gl) { document.getElementById('tvXRStatus').textContent='WebGL unavailable; enable hardware acceleration.'; document.getElementById('tvXR').textContent='VR unavailable'; document.getElementById('btnXR').textContent='VR unavailable'; host.querySelector('.twin-fail').hidden = false; V.render = () => {}; V.setSim = () => {}; V.setMode = () => {}; V.setView = () => {}; V.setLayer = () => {}; V.setCut = () => {}; V.rebuildArch = () => {}; V.rebuildTerrain = () => {}; V.refreshSim = () => {}; return V; }
       gl.getExtension('OES_element_index_uint');
       function prog(vs, fs) {
         const p = gl.createProgram();
-        [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].forEach(([t, s]) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh)); gl.attachShader(p, sh); });
-        gl.linkProgram(p); const u = {}, a = {};
+        [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].forEach(([t, s]) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error('Shader: '+gl.getShaderInfoLog(sh)); gl.attachShader(p, sh); });
+        gl.linkProgram(p); if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p)); const u = {}, a = {};
         const nu = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < nu; i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
         const na = gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); for (let i = 0; i < na; i++) { const n = gl.getActiveAttrib(p, i).name; a[n] = gl.getAttribLocation(p, n); }
         return { p, u, a };
       }
-      const PP = prog(VS_P, FS_P), PL = prog(VS_L, FS_L), PM = prog(VS_M, FS_M);
+      let PP = prog(VS_P, FS_P), PL = prog(VS_L, FS_L), PM = prog(VS_M, FS_M);
       const layers = {}; // name -> {type, buf, n, stride, alpha, visible}
       function setBuf(name, type, data, stride, opts) {
         let L = layers[name];
@@ -1565,9 +1565,11 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
         const proj = S.ortho ? m4.ortho(-S.oscale * asp, S.oscale * asp, -S.oscale, S.oscale, 0.1, 3000) : m4.persp(0.7, asp, 0.5, 3000);
         VP = m4.mul(proj, view.m); MVP = VP; S.eye = e;
       }
+      const attribCount=gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+      function resetAttribs(){for(let i=0;i<attribCount;i++)gl.disableVertexAttribArray(i);}
       function drawLayer(L, prog, kind) {
         if (!L || !L.n || !L.visible) return;
-        gl.useProgram(prog.p); gl.bindBuffer(gl.ARRAY_BUFFER, L.buf);
+        resetAttribs(); gl.useProgram(prog.p); gl.bindBuffer(gl.ARRAY_BUFFER, L.buf);
         const F = 4, st = L.stride * F, a = prog.a;
         gl.enableVertexAttribArray(a.aP); gl.vertexAttribPointer(a.aP, 3, gl.FLOAT, false, st, 0);
         if (kind === 'mesh') { gl.enableVertexAttribArray(a.aN); gl.vertexAttribPointer(a.aN, 3, gl.FLOAT, false, st, 12); gl.enableVertexAttribArray(a.aC); gl.vertexAttribPointer(a.aC, 3, gl.FLOAT, false, st, 24); }
@@ -1706,26 +1708,74 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
 
       /* Native WebXR: original Z-up atlas, stereo rendering and route-constrained locomotion. */
       let xr = null, xrRef = null, xrLayer = null, xrLane = 0, xrS = 0, xrLast = 0, xrHeading = 0, xrStart = null, xrLocalFloor = true;
-      let xrPanel = null, xrHover = -1, xrPose = null, xrSaved = null, xrBusy = false;
+      let xrPanel = null, xrHover = -1, xrPose = null, xrSaved = null, xrBusy = false, xrFailure = "", xrFrames=0, xrNoPose=0, xrStarted=0;
       const xrButton = document.getElementById('tvXR'), xrStatus = document.getElementById('tvXRStatus'), topXR = document.getElementById('btnXR');
-      const xrSay = text => { if(xrStatus) xrStatus.textContent = text; };
+      const xrSay = text => { if(xrStatus) xrStatus.textContent = text; if(topXR)topXR.title=text; const st=document.getElementById('xrDiag');if(st){st.textContent=text;st.hidden=!/failed|error|lost|unavailable|no pose/i.test(text);} };
+      function xrFail(e){xrFailure='VR error: '+(e?.message||String(e));console.error(xrFailure);xrSay(xrFailure);if(xr)xr.end().catch(()=>xrRestore());else xrRestore();}
+      cv.addEventListener('webglcontextlost',e=>{e.preventDefault();xrSay('WebGL context lost · attempting recovery.');});
+      cv.addEventListener('webglcontextrestored',()=>{try{PP=prog(VS_P,FS_P);PL=prog(VS_L,FS_L);PM=prog(VS_M,FS_M);for(const L of Object.values(layers)){L.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,L.buf);gl.bufferData(gl.ARRAY_BUFFER,L.data,L.dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);}xrPanel=null;V.dirty=true;if(xr)xrFail(new Error('Graphics context restarted; re-enter VR.'));}catch(e){xrFail(e);}});
       function xrButtons(text, disabled) { [xrButton,topXR].forEach(b=>{if(b){b.textContent=text;b.disabled=disabled;}}); }
       function xrOpenLanes(){return S.design.lanes.map((l,i)=>i).filter(i=>S.laneOpen[i]);}
-      function xrSelectLane(i){const a=xrOpenLanes();if(!a.length)return false;xrLane=a.includes(i)?i:a[0];xrS=0;const l=S.design.lanes[xrLane];const d=l.stations[0].dir;xrHeading=Math.atan2(d[0],d[1]);return true;}
+      function xrSelectLane(i){const a=xrOpenLanes();if(!a.length)return false;xrLane=a.includes(i)?i:a[0];xrS=0.8;const l=S.design.lanes[xrLane];const d=l.stations[0].dir;xrHeading=Math.atan2(d[0],d[1]);return true;}
       function xrRouteAt(s){const l=S.design.lanes[xrLane];s=B.clamp(s,0,l.total);let bay=l.bays.find(b=>s<=b.b.s+1e-6)||l.bays.at(-1), t=B.clamp((s-bay.a.s)/bay.len,0,1);let tz=t;if(bay.type==='stair'){const n=Math.max(1,bay.risers);tz=bay.slope<0?Math.min(1,(Math.floor(t*n)+1)/n):Math.floor(t*n)/n;}return [bay.a.x+(bay.b.x-bay.a.x)*t,bay.a.y+(bay.b.y-bay.a.y)*t,bay.a.deck+(bay.b.deck-bay.a.deck)*tz];}
       function xrAdvance(d){if(!xrOpenLanes().includes(xrLane)){xrSelectLane(xrOpenLanes()[0]);return;}xrS=B.clamp(xrS+d,0,S.design.lanes[xrLane].total);}
-      const xrPanelW=1.24,xrPanelH=.51,xrPanelY=-.49,xrPanelZ=-1.55;
-      const xrActions=['BACK 3 m','FORWARD 3 m','RESTART','PREV OPEN','NEXT OPEN','EXIT VR'];
-      function xrAct(k){if(k===0)xrAdvance(-3);if(k===1)xrAdvance(3);if(k===2)xrSelectLane(xrLane);if(k===3||k===4){const a=xrOpenLanes();if(a.length)xrSelectLane(a[(a.indexOf(xrLane)+(k===3?-1:1)+a.length)%a.length]);}if(k===5&&xr)xr.end().catch(e=>xrSay(e.message));}
-      function xrInitPanel(){if(xrPanel)return;const p=prog('attribute vec3 aP;attribute vec2 aUV;uniform mat4 uM;varying mediump vec2 vUV;void main(){gl_Position=uM*vec4(aP,1.);vUV=aUV;}','precision mediump float;varying mediump vec2 vUV;uniform sampler2D uTex;void main(){gl_FragColor=texture2D(uTex,vUV);}');const tex=gl.createTexture(),buf=gl.createBuffer(), c=document.createElement('canvas');c.width=1024;c.height=420;const a=xrPanelW/2,y0=xrPanelY-xrPanelH/2,y1=xrPanelY+xrPanelH/2,z=xrPanelZ;gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-a,y0,z,0,1,a,y0,z,1,1,-a,y1,z,0,0,-a,y1,z,0,0,a,y0,z,1,1,a,y1,z,1,0]),gl.STATIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);xrPanel={p,tex,buf,c,ctx:c.getContext('2d'),stamp:''};}
-      function xrPanelUpdate(){const q=xrPanel,l=S.design.lanes[xrLane], stamp=[xrLane,Math.round(xrS),xrHover,S.laneOpen.join(',')].join('|');if(q.stamp===stamp)return;q.stamp=stamp;const c=q.ctx;c.fillStyle='#071a15';c.fillRect(0,0,1024,420);c.strokeStyle='#a9e3c2';c.lineWidth=5;c.strokeRect(3,3,1018,414);c.fillStyle='#d5f77b';c.font='bold 34px sans-serif';c.fillText('FALLOW LINES / '+l.id+' · OPEN',26,48);c.fillStyle='#e9efe6';c.font='25px sans-serif';c.fillText(Math.round(xrS)+' / '+Math.round(l.total)+' m  |  1:1 WALK',26,87);c.font='bold 29px sans-serif';xrActions.forEach((a,i)=>{let x=26+(i%3)*326,y=108+Math.floor(i/3)*116;c.fillStyle=i===xrHover?'#d5f77b':i===5?'#763a32':'#203b30';c.fillRect(x,y,306,99);c.strokeStyle=i===xrHover?'#d5f77b':'#6a9582';c.lineWidth=2;c.strokeRect(x,y,306,99);c.fillStyle=i===xrHover?'#0b1913':'#f2f8ee';c.textAlign='center';c.fillText(a,x+153,y+59);c.textAlign='left';});c.fillStyle='#a9e3c2';c.font='22px sans-serif';c.fillText('Aim + trigger / pinch · thumbstick forward/back · Meta button exits',26,389);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,q.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,q.c);}
-      function xrHit(frame,input,pose){if(!pose||!input.targetRaySpace)return -1;const r=frame.getPose(input.targetRaySpace,xrRef);if(!r)return -1;const m=m4.mul(pose.transform.inverse.matrix,r.transform.matrix);const o=[m[12],m[13],m[14]],d=[-m[8],-m[9],-m[10]];if(Math.abs(d[2])<.0001)return -1;const t=(xrPanelZ-o[2])/d[2];if(t<=0)return -1;const u=(o[0]+t*d[0]+xrPanelW/2)/xrPanelW*1024,v=(xrPanelY+xrPanelH/2-o[1]-t*d[1])/xrPanelH*420;for(let i=0;i<6;i++){let x=26+i%3*326,y=108+Math.floor(i/3)*116;if(u>=x&&u<=x+306&&v>=y&&v<=y+99)return i;}return -1;}
-      function xrDrawPanel(v,pose){const q=xrPanel,p=q.p;gl.disable(gl.DEPTH_TEST);gl.depthMask(false);gl.useProgram(p.p);gl.bindBuffer(gl.ARRAY_BUFFER,q.buf);gl.enableVertexAttribArray(p.a.aP);gl.vertexAttribPointer(p.a.aP,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(p.a.aUV);gl.vertexAttribPointer(p.a.aUV,2,gl.FLOAT,false,20,12);gl.uniformMatrix4fv(p.u.uM,false,m4.mul(v.projectionMatrix,m4.mul(v.transform.inverse.matrix,pose.transform.matrix)));gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,q.tex);gl.uniform1i(p.u.uTex,0);gl.drawArrays(gl.TRIANGLES,0,6);gl.disableVertexAttribArray(p.a.aUV);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);}
+      let xrSpeed=1.35,xrVelocity=0,xrTurnHeld=false;
+      const xrHeld=new Map();
+      const xrPanelW=1.48,xrPanelH=.55,xrPanelY=-.48,xrPanelZ=-1.55;
+      const xrPW=1200,xrPH=440;
+      const xrRect=i=>[20+(i%4)*290,105+Math.floor(i/4)*94,272,80];
+      const xrActions=['HOLD BACK','HOLD FORWARD','NORMAL WALK','FAST WALK','TURN LEFT','TURN RIGHT','FACE PATH','RESTART','PREV OPEN','NEXT OPEN','STOP','EXIT VR'];
+      function xrFacePath(){const a=xrRouteAt(Math.max(0,xrS-.5)),b=xrRouteAt(xrS+.5);if(Math.hypot(b[0]-a[0],b[1]-a[1])>.001)xrHeading=Math.atan2(b[0]-a[0],b[1]-a[1]);}
+      function xrStop(){xrHeld.clear();xrVelocity=0;}
+      function xrAct(k){
+        if(k===2||k===3){xrSpeed=k===2?1.35:2.8;}
+        if(k===4||k===5)xrHeading+=(k===4?-1:1)*Math.PI/6;
+        if(k===6)xrFacePath();
+        if(k===7){xrStop();xrSelectLane(xrLane);}
+        if(k===8||k===9){xrStop();const a=xrOpenLanes();if(a.length)xrSelectLane(a[(a.indexOf(xrLane)+(k===8?-1:1)+a.length)%a.length]);}
+        if(k===10)xrStop();
+        if(k===11&&xr){xrStop();xr.end().catch(e=>xrSay(e.message));}
+      }
+      function xrInitPanel(){if(xrPanel)return;const p=prog('attribute vec3 aP;attribute vec2 aUV;uniform mat4 uM;varying mediump vec2 vUV;void main(){gl_Position=uM*vec4(aP,1.);vUV=aUV;}','precision mediump float;varying mediump vec2 vUV;uniform sampler2D uTex;void main(){gl_FragColor=texture2D(uTex,vUV);}');const tex=gl.createTexture(),buf=gl.createBuffer(), c=document.createElement('canvas');c.width=xrPW;c.height=xrPH;const a=xrPanelW/2,y0=xrPanelY-xrPanelH/2,y1=xrPanelY+xrPanelH/2,z=xrPanelZ;gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-a,y0,z,0,1,a,y0,z,1,1,-a,y1,z,0,0,-a,y1,z,0,0,a,y0,z,1,1,a,y1,z,1,0]),gl.STATIC_DRAW);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);xrPanel={p,tex,buf,c,ctx:c.getContext('2d'),stamp:''};}
+      function xrPanelUpdate(){const q=xrPanel,l=S.design.lanes[xrLane],stamp=[xrLane,Math.round(xrS*2),xrHover,xrSpeed,S.laneOpen.join(',')].join('|');if(q.stamp===stamp)return;q.stamp=stamp;const c=q.ctx;c.fillStyle='#071a15';c.fillRect(0,0,xrPW,xrPH);c.strokeStyle='#a9e3c2';c.lineWidth=4;c.strokeRect(3,3,xrPW-6,xrPH-6);c.fillStyle='#d5f77b';c.font='bold 32px sans-serif';c.fillText('FALLOW LINES / '+l.id+' · OPEN',20,43);c.fillStyle='#e9efe6';c.font='26px sans-serif';c.fillText(xrS.toFixed(1)+' / '+l.total.toFixed(1)+' m  |  '+(xrSpeed>2?'FAST':'NORMAL')+' · '+xrSpeed.toFixed(2)+' m/s  |  1:1',20,80);c.font='bold 25px sans-serif';xrActions.forEach((a,i)=>{const [x,y,w,h]=xrRect(i),selected=(i===2&&xrSpeed<2)||(i===3&&xrSpeed>2),hover=i===xrHover;c.fillStyle=hover?'#d5f77b':i===11?'#763a32':selected?'#39735a':'#203b30';c.fillRect(x,y,w,h);c.strokeStyle=selected||hover?'#d5f77b':'#6a9582';c.lineWidth=selected?4:2;c.strokeRect(x,y,w,h);c.fillStyle=hover?'#0b1913':'#f2f8ee';c.textAlign='center';c.fillText(a,x+w/2,y+49);c.textAlign='left';});c.fillStyle='#a9e3c2';c.font='23px sans-serif';c.fillText('Thumbstick or hold trigger / pinch on arrows · turn 30° · release to stop',20,415);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,q.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,q.c);}
+      function xrHit(frame,input,pose){if(!pose||!input.targetRaySpace)return -1;const r=frame.getPose(input.targetRaySpace,xrRef);if(!r)return -1;const m=m4.mul(pose.transform.inverse.matrix,r.transform.matrix);const o=[m[12],m[13],m[14]],d=[-m[8],-m[9],-m[10]];if(Math.abs(d[2])<.0001)return -1;const t=(xrPanelZ-o[2])/d[2];if(t<=0)return -1;const u=(o[0]+t*d[0]+xrPanelW/2)/xrPanelW*xrPW,v=(xrPanelY+xrPanelH/2-o[1]-t*d[1])/xrPanelH*xrPH;for(let i=0;i<xrActions.length;i++){const [x,y,w,h]=xrRect(i);if(u>=x&&u<=x+w&&v>=y&&v<=y+h)return i;}return -1;}
+      function xrDrawPanel(v,pose){const q=xrPanel,p=q.p;gl.disable(gl.DEPTH_TEST);gl.depthMask(false);resetAttribs();gl.useProgram(p.p);gl.bindBuffer(gl.ARRAY_BUFFER,q.buf);gl.enableVertexAttribArray(p.a.aP);gl.vertexAttribPointer(p.a.aP,3,gl.FLOAT,false,20,0);gl.enableVertexAttribArray(p.a.aUV);gl.vertexAttribPointer(p.a.aUV,2,gl.FLOAT,false,20,12);gl.uniformMatrix4fv(p.u.uM,false,m4.mul(v.projectionMatrix,m4.mul(v.transform.inverse.matrix,pose.transform.matrix)));gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,q.tex);gl.uniform1i(p.u.uTex,0);gl.drawArrays(gl.TRIANGLES,0,6);gl.disableVertexAttribArray(p.a.aUV);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);}
       function xrRig(floor){const c=Math.cos(xrHeading),s=Math.sin(xrHeading), h=xrStart||[0,0,0];const zoff=xrLocalFloor?0:1.70;return new Float32Array([c,-s,0,0,0,0,1,0,-s,-c,0,0,floor[0]-c*h[0]+s*h[2],floor[1]+s*h[0]+c*h[2],floor[2]+zoff,1]);}
-      function xrFrame(t,frame){if(!xr||frame.session!==xr)return;xr.requestAnimationFrame(xrFrame);const pose=frame.getViewerPose(xrRef);if(!pose)return;xrPose=pose;const dt=xrLast?Math.min(.05,(t-xrLast)/1000):0;xrLast=t;if(!xrStart)xrStart=[pose.transform.position.x,pose.transform.position.y,pose.transform.position.z];if(!xrOpenLanes().includes(xrLane)&&!xrSelectLane(xrOpenLanes()[0]))return;xrHover=-1;let move=0;for(const i of xr.inputSources){const hit=xrHit(frame,i,pose);if(hit>=0)xrHover=hit;const a=i.gamepad?.axes;if(a){const v=a[3]??a[1]??0;if(Math.abs(v)>.22)move-=v;}}xrAdvance(B.clamp(move,-1,1)*dt*1.35);const rig=xrRig(xrRouteAt(xrS)),inv=m4.inv(rig);if(!inv)return;S.time+=dt;xrPanelUpdate();gl.bindFramebuffer(gl.FRAMEBUFFER,xrLayer.framebuffer);gl.enable(gl.SCISSOR_TEST);for(const v of pose.views){const port=xrLayer.getViewport(v);gl.viewport(port.x,port.y,port.width,port.height);gl.scissor(port.x,port.y,port.width,port.height);W=port.width;H=port.height;MVP=m4.mul(v.projectionMatrix,m4.mul(v.transform.inverse.matrix,inv));gl.clearColor(...bg,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);drawScene();xrDrawPanel(v,pose);}gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);}
-      function xrRestore(){xr=null;xrRef=null;xrLayer=null;xrPose=null;xrStart=null;xrBusy=false;if(xrSaved){S.cut=xrSaved.cut;S.ortho=xrSaved.ortho;S.dist=xrSaved.dist;S.layers=xrSaved.layers;xrSaved=null;}V.dirty=true;xrButtons('Enter VR',false);xrSay('VR ended · returned to atlas.');}
-      V.enterXR=async()=>{if(xr){await xr.end();return;}if(xrBusy)return;if(!navigator.xr||!window.isSecureContext){xrSay('Open the published HTTPS page in Meta Quest Browser.');return;}if(!xrSelectLane(xrOpenLanes()[0])){xrSay('No open lane. Select an open lane state in chapter 06.');return;}xrBusy=true;let ses;try{ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','hand-tracking']});await gl.makeXRCompatible();xrRef=await ses.requestReferenceSpace('local-floor').then(r=>{xrLocalFloor=true;return r;}).catch(()=>{xrLocalFloor=false;return ses.requestReferenceSpace('local');});xrLayer=new XRWebGLLayer(ses,gl,{alpha:false,antialias:true,framebufferScaleFactor:.85});ses.updateRenderState({baseLayer:xrLayer,depthNear:.05,depthFar:300});xrInitPanel();xrSaved={cut:S.cut,ortho:S.ortho,dist:S.dist,layers:{...S.layers}};S.cut=false;S.ortho=false;S.dist=85;S.layers.terrain=true;S.layers.arch=true;S.layers.wind=false;S.layers.grid=false;S.layers.strata=false;S.layers.contours=false;xr=ses;xrStart=null;xrLast=0;ses.addEventListener('end',xrRestore,{once:true});ses.addEventListener('select',e=>{const p=e.frame.getViewerPose(xrRef);const k=xrHit(e.frame,e.inputSource,p);if(k>=0)xrAct(k);});xrButtons('Exit VR',false);xrSay('VR active · look slightly down for controls.');ses.requestAnimationFrame(xrFrame);}catch(e){if(ses)try{await ses.end();}catch(_){}xrRestore();xrSay('VR start failed: '+e.message);}};
-      if(navigator.xr&&window.isSecureContext){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{xrButtons(ok?'Enter VR':'VR unavailable',!ok);xrSay(ok?'Quest ready · open lane walk at 1:1.':'No immersive VR device detected. Use Meta Quest Browser.');}).catch(e=>{xrButtons('VR unavailable',true);xrSay(e.message);});}else{xrButtons('VR unavailable',true);xrSay('Requires HTTPS and a WebXR headset browser.');}
+      function xrBuildGround(){
+        const data=[]; const step=1.5;
+        const pt=(x,y)=>{let z=y>79.5?Math.min(0,B.elev(x,Math.min(y,80))):B.elev(x,y);let color=y>79.5?[.18,.42,.48]:ramp(CM.elev.stops,(z+1)/11);return {p:[x,y,z-.035],c:color};};
+        function tri(a,b,c){for(const v of [a,b,c])data.push(...v.p,0,0,1,...v.c);}
+        for(let y=0;y<84;y+=step)for(let x=0;x<120;x+=step){let a=pt(x,y),b=pt(Math.min(120,x+step),y),c=pt(Math.min(120,x+step),Math.min(84,y+step)),d=pt(x,Math.min(84,y+step));tri(a,b,c);tri(a,c,d);}
+        setBuf('xrGround','mesh',new Float32Array(data),9);
+      }
+      function xrFrame(t,frame){
+        if(!xr)return;
+        try{
+          const pose=frame.getViewerPose(xrRef);
+          if(!pose||!pose.views.length){if(++xrNoPose>180||performance.now()-xrStarted>12000&&xrFrames===0)throw new Error('No pose from headset. Check tracking and retry.');xr.requestAnimationFrame(xrFrame);return;}
+          xrNoPose=0;xrPose=pose; const dt=xrLast?Math.min(.05,(t-xrLast)/1000):0;xrLast=t;
+          if(!xrStart)xrStart=[pose.transform.position.x,pose.transform.position.y,pose.transform.position.z];
+          if(!xrOpenLanes().includes(xrLane)&&!xrSelectLane(xrOpenLanes()[0]))throw new Error('No open route.');
+          xrHover=-1;let move=0,turn=0;
+          for(const i of xr.inputSources){const hit=xrHit(frame,i,pose);if(hit>=0)xrHover=hit;const a=i.gamepad?.axes;if(a){const val=a.length>=4?a[3]:(a[1]||0),side=a.length>=4?a[2]:(a[0]||0);if(Math.abs(val)>.22)move-=Math.sign(val)*(Math.abs(val)-.22)/.78;if(Math.abs(side)>.7)turn=Math.sign(side);}}
+          for(const [i,k] of xrHeld){if(!Array.from(xr.inputSources).includes(i)){xrHeld.delete(i);continue;}move+=k===0?-1:1;}
+          if(turn&&!xrTurnHeld){xrHeading+=turn*Math.PI/6;xrTurnHeld=true;}if(!turn)xrTurnHeld=false;
+          const desired=B.clamp(move,-1,1)*xrSpeed;xrVelocity=desired===0?0:xrVelocity+(desired-xrVelocity)*Math.min(1,dt*7);xrAdvance(xrVelocity*dt);const rig=xrRig(xrRouteAt(xrS)),inv=m4.inv(rig);if(!inv||!Array.from(inv).every(Number.isFinite))throw new Error('Invalid route transform');
+          if(gl.isContextLost())throw new Error('Graphics context lost');
+          S.time+=dt; if(!xrPanel)xrInitPanel();xrPanelUpdate();
+          gl.bindFramebuffer(gl.FRAMEBUFFER,xrLayer.framebuffer);gl.enable(gl.SCISSOR_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(true);
+          for(const v of pose.views){const port=xrLayer.getViewport(v);if(!port||!port.width||!port.height)throw new Error('Invalid stereo viewport');gl.viewport(port.x,port.y,port.width,port.height);gl.scissor(port.x,port.y,port.width,port.height);W=port.width;H=port.height;MVP=m4.mul(v.projectionMatrix,m4.mul(v.transform.inverse.matrix,inv));if(!Array.from(MVP).every(Number.isFinite))throw new Error('Invalid stereo projection');
+            gl.clearColor(.38,.53,.56,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+            drawLayer(layers.xrGround,PM,'mesh');drawScene();xrDrawPanel(v,pose);
+          }
+          gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);resetAttribs();
+          if(xrFrames++===0){const err=gl.getError();if(err!==gl.NO_ERROR)throw new Error('WebGL first frame error '+err);xrSay('VR rendering active · normal/fast walk and exit in panel.');}
+          if(xr)xr.requestAnimationFrame(xrFrame);
+        }catch(e){gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);xrFail(e);}
+      }
+      function xrRestore(){xr=null;xrRef=null;xrLayer=null;xrPose=null;xrStart=null;xrBusy=false;xrStop();xrTurnHeld=false;if(xrSaved){S.cut=xrSaved.cut;S.ortho=xrSaved.ortho;S.dist=xrSaved.dist;S.layers=xrSaved.layers;xrSaved=null;}V.dirty=true;xrButtons('Enter VR',false);xrSay(xrFailure||'VR ended · returned to atlas.');}
+      V.enterXR=async()=>{if(xr){await xr.end();return;}if(xrBusy)return;if(!navigator.xr||!window.isSecureContext){xrSay('Open the published HTTPS page in Meta Quest Browser.');return;}if(!xrSelectLane(xrOpenLanes()[0])){xrSay('No open lane. Select an open lane state in chapter 06.');return;}xrBusy=true;xrFailure="";xrSpeed=1.35;xrStop();xrTurnHeld=false;xrFrames=0;xrNoPose=0;let ses;try{ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','hand-tracking']});await gl.makeXRCompatible();if(gl.isContextLost())await new Promise((resolve,reject)=>{cv.addEventListener('webglcontextrestored',resolve,{once:true});setTimeout(()=>reject(new Error('Graphics context recovery timed out')),5000);});xrRef=await ses.requestReferenceSpace('local-floor').then(r=>{xrLocalFloor=true;return r;}).catch(()=>{xrLocalFloor=false;return ses.requestReferenceSpace('local');});xrLayer=new XRWebGLLayer(ses,gl,{alpha:false,antialias:false,depth:true,framebufferScaleFactor:.7});ses.updateRenderState({baseLayer:xrLayer,depthNear:.05,depthFar:300});xrInitPanel();xrSaved={cut:S.cut,ortho:S.ortho,dist:S.dist,layers:{...S.layers}};S.cut=false;S.ortho=false;S.dist=85;S.layers.terrain=true;S.layers.arch=true;S.layers.wind=false;S.layers.grid=false;S.layers.strata=false;S.layers.contours=false;S.layers.terrain=false;S.layers.agents=false;xrBuildGround();xr=ses;xrStart=null;xrLast=0;xrStarted=performance.now();ses.addEventListener('end',xrRestore,{once:true});ses.addEventListener('selectstart',e=>{const p=e.frame.getViewerPose(xrRef),k=xrHit(e.frame,e.inputSource,p);if(k===0||k===1)xrHeld.set(e.inputSource,k);});ses.addEventListener('selectend',e=>{xrHeld.delete(e.inputSource);});ses.addEventListener('select',e=>{const p=e.frame.getViewerPose(xrRef),k=xrHit(e.frame,e.inputSource,p);if(k>=2)xrAct(k);});ses.addEventListener('visibilitychange',()=>{if(ses.visibilityState!=='visible')xrStop();});xrButtons('Exit VR',false);xrSay('VR 3.0 starting · look slightly down for walking controls.');ses.requestAnimationFrame(xrFrame);}catch(e){if(ses)try{await ses.end();}catch(_){}xrFailure='VR start failed: '+e.message;xrRestore();xrSay(xrFailure);}};
+      if(navigator.xr&&window.isSecureContext){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{xrButtons(ok?'Enter VR':'VR unavailable',!ok);xrSay(ok?'Quest ready · 1:1 open-lane walk, normal/fast speeds and in-VR controls.':'No immersive VR device detected. Use Meta Quest Browser.');}).catch(e=>{xrButtons('VR unavailable',true);xrSay(e.message);});}else{xrButtons('VR unavailable',true);xrSay('Requires HTTPS and a WebXR headset browser.');}
       if(xrButton)xrButton.onclick=()=>V.enterXR();if(topXR)topXR.onclick=()=>{if(xr){V.enterXR();return;}if(![2,3,6].includes(window.APP.cur))window.APP.show(6);V.enterXR();};
 
       /* -------- loop (only while visible) -------- */
