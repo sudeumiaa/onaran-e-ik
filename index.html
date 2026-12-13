@@ -1247,7 +1247,7 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
         <div class="twin-compass"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-opacity=".5"/><path class="needle" d="M20 5 L24 20 L20 17 L16 20Z" fill="#d5f77b"/><text class="ntext" x="20" y="38" text-anchor="middle" font-size="7" fill="currentColor">N</text></svg></div>
         <div class="twin-scale"><i></i><span></span></div><div class="twin-fail" hidden>WebGL is not available in this browser. Enable hardware acceleration in Chrome settings → System, then reload.</div>`;
       const cv = host.querySelector('canvas'), lab = host.querySelector('.twin-labels'), hud = host.querySelector('.twin-hud'), leg = host.querySelector('.twin-legend'), pick = host.querySelector('.twin-pick');
-      const gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: false, xrCompatible: true, depth: true, alpha: false }) || cv.getContext('experimental-webgl');
+      const gl = cv.getContext('webgl', { antialias: true, preserveDrawingBuffer: false, depth: true, alpha: false }) || cv.getContext('experimental-webgl');
       V.ok = !!gl;
       if (!gl) { document.getElementById('tvXRStatus').textContent='WebGL unavailable; enable hardware acceleration.'; document.getElementById('tvXR').textContent='VR unavailable'; document.getElementById('btnXR').textContent='VR unavailable'; host.querySelector('.twin-fail').hidden = false; V.render = () => {}; V.setSim = () => {}; V.setMode = () => {}; V.setView = () => {}; V.setLayer = () => {}; V.setCut = () => {}; V.rebuildArch = () => {}; V.rebuildTerrain = () => {}; V.refreshSim = () => {}; return V; }
       gl.getExtension('OES_element_index_uint');
@@ -1709,13 +1709,13 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
 
       /* Native WebXR: original Z-up atlas, stereo rendering and route-constrained locomotion. */
       let xr = null, xrRef = null, xrLayer = null, xrLane = 0, xrS = 0, xrLast = 0, xrHeading = 0, xrStart = null, xrLocalFloor = true;
-      let xrGL=null, xrCanvas=null, xrGPU=null, xrVAO=null, xrExitHeld=0;
+      let xrGL=null, xrCanvas=null, xrGPU=null, xrVAO=null, xrExitHeld=0, xrWasPlaying=false;
       let xrPanel = null, xrHover = -1, xrPose = null, xrSaved = null, xrBusy = false, xrFailure = "", xrFrames=0, xrNoPose=0, xrStarted=0;
       const xrButton = document.getElementById('tvXR'), xrStatus = document.getElementById('tvXRStatus'), topXR = document.getElementById('btnXR');
       const xrSay = text => { if(xrStatus) xrStatus.textContent = text; if(topXR)topXR.title=text; const st=document.getElementById('xrDiag');if(st){st.textContent=text;st.hidden=!/failed|error|lost|unavailable|no pose/i.test(text);} };
       function xrFail(e){xrFailure='VR error: '+(e?.message||String(e));console.error(xrFailure);xrSay(xrFailure);if(xr)xr.end().catch(()=>xrRestore());else xrRestore();}
       cv.addEventListener('webglcontextlost',e=>{e.preventDefault();xrSay('WebGL context lost · attempting recovery.');});
-      cv.addEventListener('webglcontextrestored',()=>{try{PP=prog(VS_P,FS_P);PL=prog(VS_L,FS_L);PM=prog(VS_M,FS_M);for(const L of Object.values(layers)){L.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,L.buf);gl.bufferData(gl.ARRAY_BUFFER,L.data,L.dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);}V.dirty=true;}catch(e){xrFail(e);}});
+      cv.addEventListener('webglcontextrestored',()=>{try{PP=prog(VS_P,FS_P);PL=prog(VS_L,FS_L);PM=prog(VS_M,FS_M);for(const L of Object.values(layers)){if(!L.buf)continue;L.buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,L.buf);gl.bufferData(gl.ARRAY_BUFFER,L.data,L.dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);}V.dirty=true;}catch(e){xrFail(e);}});
       function xrButtons(text, disabled) { [xrButton,topXR].forEach(b=>{if(b){b.textContent=text;b.disabled=disabled;}}); }
       function xrOpenLanes(){return S.design.lanes.map((l,i)=>i).filter(i=>S.laneOpen[i]);}
       function xrSelectLane(i){const a=xrOpenLanes();if(!a.length)return false;xrLane=a.includes(i)?i:a[0];xrS=0.8;const l=S.design.lanes[xrLane];const d=l.stations[0].dir;xrHeading=Math.atan2(d[0],d[1]);return true;}
@@ -1746,12 +1746,35 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
         return prog(vs,fs,xrGL);
       }
       function xrResetAttribs(){const g=xrGL;if(xrVAO)g.bindVertexArray(xrVAO);for(let i=0;i<xrGPU.maxAttrib;i++)g.disableVertexAttribArray(i);}
-      function xrUploadScene(){const g=xrGL;for(const key of ['xrGround','veg','arch','archL','archP']){const L=layers[key];if(!L||!L.data||!L.data.length)continue;let b=xrGPU.buffers[key];if(b&&b.source===L.data)continue;if(!b)b=xrGPU.buffers[key]={buf:g.createBuffer()};g.bindBuffer(g.ARRAY_BUFFER,b.buf);g.bufferData(g.ARRAY_BUFFER,L.data,g.STATIC_DRAW);Object.assign(b,{source:L.data,n:L.data.length/L.stride,stride:L.stride,type:L.type,alpha:L.alpha});}g.bindBuffer(g.ARRAY_BUFFER,null);xrCheck('Scene buffer upload');}
+      // Upload once, before the opaque WebXR framebuffer is created. No scene
+      // buffer writes occur in the stereo frame loop. Each buffer is allocated
+      // independently, with a bounded copy and its own checked operation.
+      function xrUploadScene(){
+        const g=xrGL;
+        xrCheck('Before scene initialization');
+        for(const key of ['xrGround','veg','arch','archL','archP']){
+          const L=layers[key];if(!L||!L.data||!L.data.length)continue;
+          const d=new Float32Array(L.data);
+          if(d.length%L.stride!==0)throw new Error('Invalid vertex stride: '+key);
+          for(let j=0;j<d.length;j++)if(!Number.isFinite(d[j]))throw new Error('Invalid vertex: '+key+' at '+j);
+          const buf=g.createBuffer();if(!buf)throw new Error('Cannot create buffer: '+key);
+          g.bindBuffer(g.ARRAY_BUFFER,buf);xrCheck('Bind '+key);
+          g.bufferData(g.ARRAY_BUFFER,d.byteLength,g.STATIC_DRAW);xrCheck('Allocate '+key+' ('+d.byteLength+' bytes)');
+          const chunk=65536;
+          for(let j=0;j<d.length;j+=chunk){
+            g.bufferSubData(g.ARRAY_BUFFER,j*4,d.subarray(j,Math.min(j+chunk,d.length)));
+            xrCheck('Copy '+key+' @ '+(j*4)+' bytes');
+          }
+          if(g.getBufferParameter(g.ARRAY_BUFFER,g.BUFFER_SIZE)!==d.byteLength)throw new Error('Buffer size mismatch: '+key);
+          xrGPU.buffers[key]={buf,n:d.length/L.stride,stride:L.stride,type:L.type,alpha:L.alpha};
+        }
+        g.bindBuffer(g.ARRAY_BUFFER,null);xrCheck('Scene initialization complete');
+      }
       function xrDrawScene(mvp,height){const g=xrGL;for(const key of ['xrGround','arch','archL','veg','archP']){const L=xrGPU.buffers[key];if(!L||!L.n)continue;const kind=L.type,p=xrGPU.programs[kind];xrResetAttribs();g.useProgram(p.p);g.bindBuffer(g.ARRAY_BUFFER,L.buf);const bind=(name,n,offset)=>{const loc=p.a[name];if(loc===undefined||loc<0)return;g.enableVertexAttribArray(loc);g.vertexAttribPointer(loc,n,g.FLOAT,false,L.stride*4,offset);};bind('aP',3,0);bind('aC',3,kind==='mesh'?24:12);if(kind==='mesh')bind('aN',3,12);if(kind==='pts')bind('aS',1,24);g.uniformMatrix4fv(p.u.uM,false,mvp);g.uniform4f(p.u.uClip,0,0,0,1);g.uniform1f(p.u.uA,L.alpha??1);if(kind==='pts'){g.uniform1f(p.u.uK,height/(2*Math.tan(.55)));g.uniform1f(p.u.uO,0);g.uniform1f(p.u.uFog,110);g.uniform3f(p.u.uBg,.38,.53,.56);}g.drawArrays(kind==='mesh'?g.TRIANGLES:kind==='lines'?g.LINES:g.POINTS,0,L.n);if(xrFrames===0)xrCheck('Draw '+key);}}
       async function xrCreateGPU(){
         xrCanvas=document.createElement('canvas');xrCanvas.width=16;xrCanvas.height=16;
         const opts={xrCompatible:true,alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false};
-        let g=xrCanvas.getContext('webgl2',opts);let is2=!!g;if(!g)g=xrCanvas.getContext('webgl',opts);if(!g)throw new Error('Dedicated VR WebGL context unavailable');xrGL=g;
+        let g=xrCanvas.getContext('webgl',opts);let is2=false;if(!g){g=xrCanvas.getContext('webgl2',opts);is2=!!g;}if(!g)throw new Error('Dedicated VR WebGL context unavailable');xrGL=g;
         if(g.makeXRCompatible)await g.makeXRCompatible();if(g.isContextLost())throw new Error('VR graphics context lost during initialization');
         xrVAO=is2?g.createVertexArray():null;if(xrVAO)g.bindVertexArray(xrVAO);
         xrGPU={maxAttrib:g.getParameter(g.MAX_VERTEX_ATTRIBS),programs:{},buffers:{}};
@@ -1770,7 +1793,7 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
         const pt=(x,y)=>{let z=y>79.5?Math.min(0,B.elev(x,Math.min(y,80))):B.elev(x,y);let color=y>79.5?[.18,.42,.48]:ramp(CM.elev.stops,(z+1)/11);return {p:[x,y,z-.035],c:color};};
         function tri(a,b,c){for(const v of [a,b,c])data.push(...v.p,0,0,1,...v.c);}
         for(let y=0;y<84;y+=step)for(let x=0;x<120;x+=step){let a=pt(x,y),b=pt(Math.min(120,x+step),y),c=pt(Math.min(120,x+step),Math.min(84,y+step)),d=pt(x,Math.min(84,y+step));tri(a,b,c);tri(a,c,d);}
-        setBuf('xrGround','mesh',new Float32Array(data),9);
+        layers.xrGround={type:'mesh',data:new Float32Array(data),stride:9,alpha:1};
       }
       function xrFrame(t,frame){
         if(!xr||!xrGL)return;const gl=xrGL;
@@ -1787,20 +1810,20 @@ BTS.MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
           if(turn&&!xrTurnHeld){xrHeading+=turn*Math.PI/6;xrTurnHeld=true;}if(!turn)xrTurnHeld=false;
           const desired=B.clamp(move,-1,1)*xrSpeed;xrVelocity=desired===0?0:xrVelocity+(desired-xrVelocity)*Math.min(1,dt*7);xrAdvance(xrVelocity*dt);const rig=xrRig(xrRouteAt(xrS)),inv=m4.inv(rig);if(!inv||!Array.from(inv).every(Number.isFinite))throw new Error('Invalid route transform');
           if(gl.isContextLost())throw new Error('Graphics context lost');
-          S.time+=dt;gl.bindFramebuffer(gl.FRAMEBUFFER,null);xrUploadScene();if(!xrPanel)xrInitPanel();xrPanelUpdate();
+          S.time+=dt;xrPanelUpdate();
           gl.bindFramebuffer(gl.FRAMEBUFFER,xrLayer.framebuffer);if(xrFrames===0)xrCheck('XR framebuffer bind');gl.enable(gl.SCISSOR_TEST);gl.disable(gl.CULL_FACE);gl.colorMask(true,true,true,true);gl.depthMask(true);
           for(const v of pose.views){const port=xrLayer.getViewport(v);if(!port||!port.width||!port.height)throw new Error('Invalid stereo viewport');gl.viewport(port.x,port.y,port.width,port.height);gl.scissor(port.x,port.y,port.width,port.height);W=port.width;H=port.height;MVP=m4.mul(v.projectionMatrix,m4.mul(v.transform.inverse.matrix,inv));if(!Array.from(MVP).every(Number.isFinite))throw new Error('Invalid stereo projection');
             gl.clearColor(.38,.53,.56,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
             if(xrFrames===0)xrCheck('Stereo clear');xrDrawScene(MVP,port.height);xrDrawPanel(v,pose);
           }
           gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);xrResetAttribs();
-          if(xrFrames++===0){xrCheck('Stereo frame completion');xrSay('VR 4.0 rendering active · normal/fast walk and exit in panel.');}
+          if(xrFrames++===0){xrCheck('Stereo frame completion');xrSay('VR 5.0 rendering active · normal/fast walk and exit in panel.');}
           if(xr)xr.requestAnimationFrame(xrFrame);
         }catch(e){gl.disable(gl.SCISSOR_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,null);xrFail(e);}
       }
-      function xrRestore(){xrDisposeGPU();xr=null;xrRef=null;xrLayer=null;xrPose=null;xrStart=null;xrBusy=false;xrStop();xrTurnHeld=false;if(xrSaved){S.cut=xrSaved.cut;S.ortho=xrSaved.ortho;S.dist=xrSaved.dist;S.layers=xrSaved.layers;xrSaved=null;}V.dirty=true;xrButtons('Enter VR',false);xrSay(xrFailure||'VR ended · returned to atlas.');}
-      V.enterXR=async()=>{if(xr){await xr.end();return;}if(xrBusy)return;if(!navigator.xr||!window.isSecureContext){xrSay('Open the published HTTPS page in Meta Quest Browser.');return;}if(!xrSelectLane(xrOpenLanes()[0])){xrSay('No open lane. Select an open lane state in chapter 06.');return;}xrBusy=true;xrFailure="";xrSpeed=1.35;xrExitHeld=0;xrStop();xrTurnHeld=false;xrFrames=0;xrNoPose=0;let ses;try{ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','hand-tracking']});await xrCreateGPU();xrRef=await ses.requestReferenceSpace('local-floor').then(r=>{xrLocalFloor=true;return r;}).catch(()=>{xrLocalFloor=false;return ses.requestReferenceSpace('local');});xrLayer=new XRWebGLLayer(ses,xrGL,{alpha:false,antialias:false,depth:true,framebufferScaleFactor:.7});ses.updateRenderState({baseLayer:xrLayer,depthNear:.05,depthFar:300});xrInitPanel();xrSaved={cut:S.cut,ortho:S.ortho,dist:S.dist,layers:{...S.layers}};S.cut=false;S.ortho=false;S.dist=85;S.layers.terrain=true;S.layers.arch=true;S.layers.wind=false;S.layers.grid=false;S.layers.strata=false;S.layers.contours=false;S.layers.terrain=false;S.layers.agents=false;xrBuildGround();xrUploadScene();xrCheck('VR startup');xr=ses;xrStart=null;xrLast=0;xrStarted=performance.now();ses.addEventListener('end',xrRestore,{once:true});ses.addEventListener('selectstart',e=>{const p=e.frame.getViewerPose(xrRef),k=xrHit(e.frame,e.inputSource,p);if(k===0||k===1)xrHeld.set(e.inputSource,k);});ses.addEventListener('selectend',e=>{xrHeld.delete(e.inputSource);});ses.addEventListener('select',e=>{const p=e.frame.getViewerPose(xrRef),k=xrHit(e.frame,e.inputSource,p);if(k>=2)xrAct(k);});ses.addEventListener('visibilitychange',()=>{if(ses.visibilityState!=='visible')xrStop();});xrButtons('Exit VR',false);xrSay('VR 4.0 starting · look slightly down for walking controls.');ses.requestAnimationFrame(xrFrame);}catch(e){if(ses)try{await ses.end();}catch(_){}xrFailure='VR start failed: '+e.message;xrRestore();xrSay(xrFailure);}};
-      if(navigator.xr&&window.isSecureContext){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{xrButtons(ok?'Enter VR':'VR unavailable',!ok);xrSay(ok?'Quest ready · 1:1 open-lane walk, normal/fast speeds and in-VR controls.':'No immersive VR device detected. Use Meta Quest Browser.');}).catch(e=>{xrButtons('VR unavailable',true);xrSay(e.message);});}else{xrButtons('VR unavailable',true);xrSay('Requires HTTPS and a WebXR headset browser.');}
+      function xrRestore(){if(window.APP&&xrWasPlaying){window.APP.playing=true;xrWasPlaying=false;}xrDisposeGPU();xr=null;xrRef=null;xrLayer=null;xrPose=null;xrStart=null;xrBusy=false;xrStop();xrTurnHeld=false;if(xrSaved){S.cut=xrSaved.cut;S.ortho=xrSaved.ortho;S.dist=xrSaved.dist;S.layers=xrSaved.layers;xrSaved=null;}V.dirty=true;xrButtons('Enter VR',false);xrSay(xrFailure||'VR ended · returned to atlas.');}
+      V.enterXR=async()=>{if(xr){await xr.end();return;}if(xrBusy)return;if(!navigator.xr||!window.isSecureContext){xrSay('Open the published HTTPS page in Meta Quest Browser.');return;}if(!xrSelectLane(xrOpenLanes()[0])){xrSay('No open lane. Select an open lane state in chapter 06.');return;}xrBusy=true;xrWasPlaying=!!window.APP?.playing;if(window.APP)window.APP.playing=false;xrFailure="";xrSpeed=1.35;xrExitHeld=0;xrStop();xrTurnHeld=false;xrFrames=0;xrNoPose=0;let ses;try{ses=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','hand-tracking']});await xrCreateGPU();xrRef=await ses.requestReferenceSpace('local-floor').then(r=>{xrLocalFloor=true;return r;}).catch(()=>{xrLocalFloor=false;return ses.requestReferenceSpace('local');});xrBuildGround();xrUploadScene();xrInitPanel();xrPanelUpdate();xrCheck('Pre-layer graphics initialization');xrLayer=new XRWebGLLayer(ses,xrGL,{alpha:false,antialias:false,depth:true,framebufferScaleFactor:.7});ses.updateRenderState({baseLayer:xrLayer,depthNear:.05,depthFar:300});xrCheck('XR layer initialization');xrSaved={cut:S.cut,ortho:S.ortho,dist:S.dist,layers:{...S.layers}};S.cut=false;S.ortho=false;S.dist=85;S.layers.terrain=true;S.layers.arch=true;S.layers.wind=false;S.layers.grid=false;S.layers.strata=false;S.layers.contours=false;S.layers.terrain=false;S.layers.agents=false;xr=ses;xrStart=null;xrLast=0;xrStarted=performance.now();ses.addEventListener('end',xrRestore,{once:true});ses.addEventListener('selectstart',e=>{const p=e.frame.getViewerPose(xrRef),k=xrHit(e.frame,e.inputSource,p);if(k===0||k===1)xrHeld.set(e.inputSource,k);});ses.addEventListener('selectend',e=>{xrHeld.delete(e.inputSource);});ses.addEventListener('select',e=>{const p=e.frame.getViewerPose(xrRef),k=xrHit(e.frame,e.inputSource,p);if(k>=2)xrAct(k);});ses.addEventListener('visibilitychange',()=>{if(ses.visibilityState!=='visible')xrStop();});xrButtons('Exit VR',false);xrSay('VR 5.0 starting · look slightly down for walking controls.');ses.requestAnimationFrame(xrFrame);}catch(e){if(ses)try{await ses.end();}catch(_){}xrFailure='VR start failed: '+e.message;xrRestore();xrSay(xrFailure);}};
+      if(navigator.xr&&window.isSecureContext){navigator.xr.isSessionSupported('immersive-vr').then(ok=>{xrButtons(ok?'Enter VR':'VR unavailable',!ok);xrSay(ok?'VR 5.0 ready · 1:1 open-lane walk, normal/fast speeds and in-VR controls.':'No immersive VR device detected. Use Meta Quest Browser.');}).catch(e=>{xrButtons('VR unavailable',true);xrSay(e.message);});}else{xrButtons('VR unavailable',true);xrSay('Requires HTTPS and a WebXR headset browser.');}
       if(xrButton)xrButton.onclick=()=>V.enterXR();if(topXR)topXR.onclick=()=>{if(xr){V.enterXR();return;}if(![2,3,6].includes(window.APP.cur))window.APP.show(6);V.enterXR();};
 
       /* -------- loop (only while visible) -------- */
